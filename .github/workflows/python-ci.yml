@@ -1,0 +1,30 @@
+name: Expense Tracker MCP CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install project and test runner
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . pytest
+      - name: Compile server and client
+        run: python -m py_compile main.py src/test_client.py tests/test_server.py
+      - name: Run smoke tests
+        run: python -m pytest -q

@@ -1,19 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "remote-server"
-version = "0.1.0"
-description = "Add your description here"
+name = "expense-tracker-mcp-server"
+version = "1.0.0"
+description = "A lightweight MCP server for recording and summarizing personal expenses."
 readme = "README.md"
 authors = [
-    { name = "Vansh", email = "vanshgupta5362@gamil.com" }
+    { name = "Vansh Gupta", email = "vanshgupta5362@gmail.com" }
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "fastmcp>=4.1.0",
+    "fastmcp>=4.1,<5",
 ]
 
 [project.scripts]
-remote-server = "remote_server:main"
+expense-tracker-mcp-server = "main:main"
 
-[build-system]
-requires = ["uv_build>=0.13.0,<0.14.0"]
-build-backend = "uv_build"
+[tool.setuptools]
+py-modules = ["main"]

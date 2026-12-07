@@ -1,215 +1,153 @@
+"""FastMCP expense-tracking tools with validated, process-local storage."""
 
-# ============================================================
-# IMPORTS
-# ============================================================
-
-# Environment variables aur Render ke PORT ko access karne ke liye
-import os
-
-# JSON data ko readable string mein convert karne ke liye
 import json
-
-# Expense add karte waqt date aur time record karne ke liye
+import math
+import os
+import threading
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-# FastMCP framework se MCP server create karne ke liye
 from fastmcp import FastMCP
 
 
-# ============================================================
-# MCP SERVER INITIALIZATION
-# ============================================================
-
-# Expense Tracker ke naam se MCP server create karna
 mcp = FastMCP("Expense Tracker MCP Server")
 
-
-# ============================================================
-# IN-MEMORY EXPENSE STORAGE
-# ============================================================
-
-# Filhaal expenses memory mein store honge.
-# IMPORTANT: Server restart hone par ye data reset ho jayega.
+# Educational in-memory storage: records reset when this process restarts.
 expenses = []
-
-# Har expense ko unique ID dene ke liye counter
 next_expense_id = 1
+_expenses_lock = threading.RLock()
+_CENT = Decimal("0.01")
 
 
-# ============================================================
-# TOOL 1: ADD AN EXPENSE
-# ============================================================
+def _validated_amount(amount) -> Decimal:
+    """Parse a positive finite amount and normalize it to two decimal places."""
+    if isinstance(amount, bool):
+        raise ValueError("Expense amount must be a finite number greater than zero.")
+    try:
+        value = Decimal(str(amount))
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError("Expense amount must be a finite number greater than zero.") from None
 
-# Function ko MCP tool ke roop mein register karna
+    if not value.is_finite() or value <= 0:
+        raise ValueError("Expense amount must be a finite number greater than zero.")
+
+    rounded = value.quantize(_CENT, rounding=ROUND_HALF_UP)
+    if rounded <= 0:
+        raise ValueError("Expense amount must be at least 0.01.")
+    return rounded
+
+
 @mcp.tool
-def add_expense(
-    amount: float,
-    category: str,
-    description: str
-) -> str:
-    """
-    Naya expense record karta hai.
-
-    Args:
-        amount: Expense ki amount; positive honi chahiye.
-        category: Expense ki category, jaise Food ya Travel.
-        description: Expense ka short description.
-
-    Returns:
-        Added expense ki details JSON format mein.
-    """
-
-    # Global ID counter ko update karne ki permission lena
+def add_expense(amount: float, category: str, description: str) -> str:
+    """Record one positive expense with a category and short description."""
     global next_expense_id
 
-    # Invalid ya zero amount ko reject karna
-    if amount <= 0:
-        return json.dumps({
-            "error": "Expense amount must be greater than zero."
-        })
+    try:
+        normalized_amount = _validated_amount(amount)
+    except ValueError as error:
+        return json.dumps({"error": str(error)})
 
-    # Category aur description empty nahi hone chahiye
-    if not category.strip() or not description.strip():
-        return json.dumps({
-            "error": "Category and description cannot be empty."
-        })
+    if not isinstance(category, str) or not category.strip():
+        return json.dumps({"error": "Category cannot be empty."})
+    if not isinstance(description, str) or not description.strip():
+        return json.dumps({"error": "Description cannot be empty."})
 
-    # Naye expense ka record create karna
-    expense = {
-        "id": next_expense_id,
-        "amount": round(amount, 2),
-        "category": category.strip().title(),
-        "description": description.strip(),
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
+    with _expenses_lock:
+        expense = {
+            "id": next_expense_id,
+            "amount": float(normalized_amount),
+            "category": category.strip().title(),
+            "description": description.strip(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        expenses.append(expense)
+        next_expense_id += 1
 
-    # Expense ko list mein save karna
-    expenses.append(expense)
+    return json.dumps(
+        {"message": "Expense added successfully.", "expense": expense},
+        indent=2,
+        allow_nan=False,
+    )
 
-    # Agle expense ke liye ID increment karna
-    next_expense_id += 1
-
-    # Added expense ki details return karna
-    return json.dumps({
-        "message": "Expense added successfully.",
-        "expense": expense
-    }, indent=2)
-
-
-# ============================================================
-# TOOL 2: VIEW ALL EXPENSES
-# ============================================================
 
 @mcp.tool
 def get_expenses() -> str:
-    """
-    Saare recorded expenses return karta hai.
-    """
+    """Return all expenses recorded in the current server process."""
+    with _expenses_lock:
+        snapshot = [dict(expense) for expense in expenses]
 
-    # Agar abhi tak koi expense add nahi hua
-    if not expenses:
-        return json.dumps({
-            "message": "No expenses recorded yet.",
-            "expenses": []
-        }, indent=2)
+    if not snapshot:
+        return json.dumps({"message": "No expenses recorded yet.", "expenses": []})
 
-    # Saare expenses ko JSON format mein return karna
-    return json.dumps({
-        "total_records": len(expenses),
-        "expenses": expenses
-    }, indent=2)
+    return json.dumps(
+        {"total_records": len(snapshot), "expenses": snapshot},
+        indent=2,
+        allow_nan=False,
+    )
 
-
-# ============================================================
-# TOOL 3: CALCULATE TOTAL SPENDING
-# ============================================================
 
 @mcp.tool
 def get_total_spending() -> str:
-    """
-    Saare expenses ka total calculate karta hai.
-    """
+    """Calculate total spending in INR using decimal arithmetic."""
+    with _expenses_lock:
+        total = sum((Decimal(str(item["amount"])) for item in expenses), Decimal("0"))
 
-    # Har expense ki amount ko add karna
-    total = sum(expense["amount"] for expense in expenses)
+    total = total.quantize(_CENT, rounding=ROUND_HALF_UP)
+    with _expenses_lock:
+        count = len(expenses)
 
-    # Total aur record count return karna
-    return json.dumps({
-        "total_spending": round(total, 2),
-        "currency": "INR",
-        "total_records": len(expenses)
-    }, indent=2)
+    return json.dumps(
+        {
+            "total_spending": float(total),
+            "currency": "INR",
+            "total_records": count,
+        },
+        indent=2,
+        allow_nan=False,
+    )
 
-
-# ============================================================
-# TOOL 4: CATEGORY-WISE EXPENSE SUMMARY
-# ============================================================
 
 @mcp.tool
 def get_category_summary() -> str:
-    """
-    Har category mein kitna paisa kharch hua,
-    uska summary return karta hai.
-    """
+    """Return category-wise spending totals in INR."""
+    with _expenses_lock:
+        snapshot = [dict(expense) for expense in expenses]
 
-    # Har category ka total store karne ke liye dictionary
     category_totals = {}
-
-    # Saare expenses ko category ke hisaab se group karna
-    for expense in expenses:
+    for expense in snapshot:
         category = expense["category"]
+        category_totals[category] = (
+            category_totals.get(category, Decimal("0"))
+            + Decimal(str(expense["amount"]))
+        )
 
-        # Category pehli baar aaye toh initial total zero rakhna
-        if category not in category_totals:
-            category_totals[category] = 0.0
-
-        # Expense amount ko uski category ke total mein add karna
-        category_totals[category] += expense["amount"]
-
-    # Floating-point rounding errors ko kam karne ke liye
-    # final totals ko 2 decimal places tak round karna
-    category_totals = {
-        category: round(total, 2)
+    summary = {
+        category: float(total.quantize(_CENT, rounding=ROUND_HALF_UP))
         for category, total in category_totals.items()
     }
 
-    # Category-wise result return karna
-    return json.dumps({
-        "currency": "INR",
-        "category_summary": category_totals
-    }, indent=2)
+    return json.dumps(
+        {"currency": "INR", "category_summary": summary},
+        indent=2,
+        allow_nan=False,
+    )
 
 
-# ============================================================
-# RESOURCE: SERVER INFORMATION
-# ============================================================
-
-# Is URI se MCP client server ki information read kar sakta hai
 @mcp.resource("info://server")
 def server_info() -> str:
-    """
-    Expense Tracker server ki basic information return karta hai.
-    """
-
-    # Application ki details define karna
+    """Return public information about the MCP server and its storage behavior."""
     info = {
         "name": "Expense Tracker MCP Server",
         "version": "1.0.0",
         "description": (
-            "MCP server for recording expenses, "
-            "calculating spending, and viewing category summaries."
+            "MCP server for recording expenses, calculating spending, "
+            "and viewing category summaries."
         ),
         "currency": "INR",
-        "storage": "In-memory; data resets when server restarts."
+        "storage": "In-memory; data resets when server restarts.",
     }
-
-    # Dictionary ko readable JSON string mein convert karna
     return json.dumps(info, indent=2)
 
-
-# ============================================================
-# REMOTE SERVER STARTUP — RENDER READY
-# ============================================================
 
 def main():
     """Start the Expense Tracker MCP server over HTTP."""

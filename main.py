@@ -1,7 +1,6 @@
 """FastMCP expense-tracking tools with validated, process-local storage."""
 
 import json
-import math
 import os
 import threading
 from datetime import datetime, timezone
@@ -90,11 +89,11 @@ def get_expenses() -> str:
 def get_total_spending() -> str:
     """Calculate total spending in INR using decimal arithmetic."""
     with _expenses_lock:
-        total = sum((Decimal(str(item["amount"])) for item in expenses), Decimal("0"))
+        snapshot = [dict(expense) for expense in expenses]
 
+    total = sum((Decimal(str(item["amount"])) for item in snapshot), Decimal("0"))
     total = total.quantize(_CENT, rounding=ROUND_HALF_UP)
-    with _expenses_lock:
-        count = len(expenses)
+    count = len(snapshot)
 
     return json.dumps(
         {

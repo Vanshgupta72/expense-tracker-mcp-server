@@ -47,7 +47,7 @@ Each accepted record contains:
 - Description.
 - UTC creation timestamp.
 
-Amounts must be greater than zero, and category/description cannot be blank.
+Amounts must be finite and positive, are rounded to two decimal places using decimal arithmetic, and category/description cannot be blank.
 
 ## Technology stack
 

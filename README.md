@@ -47,7 +47,7 @@ Each accepted record contains:
 - Description.
 - UTC creation timestamp.
 
-Amounts must be finite and positive, are rounded to two decimal places using decimal arithmetic, and category/description cannot be blank.
+Amounts must be finite and positive, are rounded to two decimal places using decimal arithmetic, and cannot exceed INR 999,999,999,999.99. Categories are limited to 80 characters and descriptions to 500 characters; both must be non-blank.
 
 ## Technology stack
 

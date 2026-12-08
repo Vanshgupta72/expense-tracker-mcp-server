@@ -1,5 +1,7 @@
 # Expense Tracker MCP Server
 
+[![CI](https://github.com/Vanshgupta72/expense-tracker-mcp-server/actions/workflows/python-ci.yml/badge.svg)](https://github.com/Vanshgupta72/expense-tracker-mcp-server/actions/workflows/python-ci.yml)
+
 A lightweight **Model Context Protocol (MCP)** server that exposes expense-tracking tools to compatible MCP clients.
 
 The current version demonstrates how an AI assistant can call structured tools to record expenses, retrieve entries, calculate total spending, and summarize spending by category.

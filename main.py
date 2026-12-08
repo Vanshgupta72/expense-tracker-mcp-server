@@ -30,7 +30,15 @@ def _validated_amount(amount) -> Decimal:
     if not value.is_finite() or value <= 0:
         raise ValueError("Expense amount must be a finite number greater than zero.")
 
-    rounded = value.quantize(_CENT, rounding=ROUND_HALF_UP)
+    # Bound values before quantizing to avoid pathological Decimal exponents.
+    if value > Decimal("999999999999.99"):
+        raise ValueError("Expense amount exceeds the supported maximum.")
+
+    try:
+        rounded = value.quantize(_CENT, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise ValueError("Expense amount cannot be represented to two decimal places.") from None
+
     if rounded <= 0:
         raise ValueError("Expense amount must be at least 0.01.")
     return rounded
@@ -48,8 +56,12 @@ def add_expense(amount: float, category: str, description: str) -> str:
 
     if not isinstance(category, str) or not category.strip():
         return json.dumps({"error": "Category cannot be empty."})
+    if len(category.strip()) > 80:
+        return json.dumps({"error": "Category must be at most 80 characters."})
     if not isinstance(description, str) or not description.strip():
         return json.dumps({"error": "Description cannot be empty."})
+    if len(description.strip()) > 500:
+        return json.dumps({"error": "Description must be at most 500 characters."})
 
     with _expenses_lock:
         expense = {

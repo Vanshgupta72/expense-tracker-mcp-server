@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 from main import (
     add_expense,
@@ -67,7 +68,6 @@ def test_expense_list_returns_snapshot_and_server_info():
     assert info["storage"].startswith("In-memory")
 
 
-
 def test_category_and_description_lengths_are_bounded():
     assert "error" in json.loads(add_expense(10, "x" * 81, "Lunch"))
     assert "error" in json.loads(add_expense(10, "Food", "x" * 501))
@@ -78,3 +78,22 @@ def test_amount_above_supported_maximum_is_rejected():
     result = json.loads(add_expense(1_000_000_000_000, "Food", "Lunch"))
     assert "error" in result
     assert expenses == []
+
+
+def test_concurrent_expense_writes_keep_ids_unique_and_records_intact():
+    # Multiple MCP calls may reach the same process at nearly the same time.
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        results = list(
+            executor.map(
+                lambda index: add_expense(index + 1, "Test", f"Expense {index}"),
+                range(50),
+            )
+        )
+
+    parsed = [json.loads(result) for result in results]
+    ids = [item["expense"]["id"] for item in parsed]
+
+    assert len(expenses) == 50
+    assert len(set(ids)) == 50
+    assert sorted(ids) == list(range(1, 51))
+    assert json.loads(get_total_spending())["total_records"] == 50

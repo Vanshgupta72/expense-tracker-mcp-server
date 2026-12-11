@@ -1,5 +1,8 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+
+import pytest
 
 from main import (
     add_expense,
@@ -97,3 +100,26 @@ def test_concurrent_expense_writes_keep_ids_unique_and_records_intact():
     assert len(set(ids)) == 50
     assert sorted(ids) == list(range(1, 51))
     assert json.loads(get_total_spending())["total_records"] == 50
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected_host"),
+    [
+        ({}, "127.0.0.1"),
+        ({"HOST": "0.0.0.0"}, "0.0.0.0"),
+    ],
+)
+def test_server_host_binding_requires_explicit_network_configuration(
+    monkeypatch, environment, expected_host
+):
+    monkeypatch.delenv("HOST", raising=False)
+    monkeypatch.delenv("PORT", raising=False)
+    for key, value in environment.items():
+        monkeypatch.setenv(key, value)
+
+    with patch.object(main.mcp, "run") as run:
+        main.main()
+
+    assert run.call_args.kwargs["host"] == expected_host
+    assert run.call_args.kwargs["port"] == 8000
+    assert run.call_args.kwargs["stateless_http"] is True

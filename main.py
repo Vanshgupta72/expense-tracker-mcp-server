@@ -1,4 +1,4 @@
-"""FastMCP expense-tracking tools with validated, process-local storage."""
+""""FastMCP expense-tracking tools with validated, process-local storage."""
 
 import json
 import os
@@ -161,11 +161,13 @@ def server_info() -> str:
 
 
 def main():
-    """Start the Expense Tracker MCP server over HTTP."""
+    """Start the MCP server; loopback is the safe local-development default."""
     port = int(os.environ.get("PORT", 8000))
+    # Public/network binding must be an explicit deployment configuration.
+    host = os.environ.get("HOST", "127.0.0.1")
     mcp.run(
         transport="http",
-        host="0.0.0.0",
+        host=host,
         port=port,
         stateless_http=True,
     )
